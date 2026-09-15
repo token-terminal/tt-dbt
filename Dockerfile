@@ -30,9 +30,17 @@ RUN pip install --upgrade --no-cache-dir --no-compile \
         sqlfluff==3.3.0 \
         sqlfluff-templater-dbt==3.3.0
 
-# Remove tests, __pycache__, *.pyc from venv
-RUN find /opt/venv \( -name tests -o -name '__pycache__' \
-                      -o -name '*.py[co]' \) -prune -exec rm -rf '{}' +
+# Keep dbt's runtime SQL resources, including test materializations.
+RUN find /opt/venv -path '*/site-packages/dbt/include' -prune -o \
+    \( -name tests -o -name '__pycache__' -o -name '*.py[co]' \) \
+    -prune -exec rm -rf '{}' +
+
+# Package metadata lists SQL resources that must survive image cleanup.
+RUN python -c "from importlib.metadata import distribution; \
+    d = distribution('dbt-adapters'); \
+    required = [p for p in d.files if str(p).startswith('dbt/include/') and str(p).endswith('.sql')]; \
+    missing = [str(p) for p in required if not d.locate_file(p).is_file()]; \
+    assert required and not missing, f'Missing dbt runtime SQL: {missing}'"
 
 ########################
 # 2 ─── Runtime stage ─
